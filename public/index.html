@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>批量商品抓取工具 | CashBack 上架爬蟲</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Sans+TC:wght@300;400;500;700&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div class="app-container">
+        <!-- 背景動態效果 -->
+        <div class="bg-gradient"></div>
+        <div class="bg-grid"></div>
+
+        <!-- 主要內容 -->
+        <main class="main-content">
+            <!-- 標題區域 -->
+            <header class="header">
+                <div class="logo">
+                    <span class="logo-icon">🛒</span>
+                    <h1>批量商品抓取工具</h1>
+                </div>
+                <p class="subtitle">輸入商城首頁網址，自動抓取所有商品資訊</p>
+            </header>
+
+            <!-- 輸入表單 -->
+            <section class="input-section glass-card">
+                <div class="input-group">
+                    <label for="url-input">
+                        <span class="label-icon">🔗</span>
+                        網站網址
+                    </label>
+                    <div class="input-wrapper">
+                        <input type="url" id="url-input" placeholder="例如: https://www.yfyshop.com/Home/Index 或分類頁面"
+                            autocomplete="off" list="url-history-list">
+                        <datalist id="url-history-list">
+                            <!-- 動態生成歷史記錄 -->
+                        </datalist>
+                        <button type="button" id="clear-history-btn" class="icon-btn" title="清除歷史記錄">🗑️</button>
+                        <button type="button" id="paste-btn" class="icon-btn" title="貼上">📋</button>
+                    </div>
+                    <p class="input-hint">💡 可輸入首頁或分類頁面，系統會自動識別商品分類（支援歷史記錄）</p>
+                </div>
+
+                <div class="input-group">
+                    <label for="api-key-input">
+                        <span class="label-icon">🤖</span>
+                        Gemini API Key
+                        <span class="optional-badge">選填</span>
+                    </label>
+                    <div class="input-wrapper">
+                        <input type="password" id="api-key-input" placeholder="輸入 API Key 啟用 AI 智慧識別"
+                            autocomplete="off">
+                        <button type="button" id="toggle-key-btn" class="icon-btn" title="顯示/隱藏">👁️</button>
+                    </div>
+                    <p class="input-hint">🧠 有 API Key 時，遇到未知網站將自動使用 AI 識別商品頁面</p>
+                </div>
+
+                <div id="ai-status" class="ai-status hidden">
+                    <div class="ai-status-header">
+                        <span class="ai-status-icon">🤖</span>
+                        <span class="ai-status-text">AI 分析中...</span>
+                        <button type="button" id="toggle-ai-log-btn" class="icon-btn small" title="顯示/隱藏日誌">📋</button>
+                    </div>
+                    <div id="ai-log-container" class="ai-log-container hidden">
+                        <div id="ai-log" class="ai-log"></div>
+                    </div>
+                </div>
+
+                <button type="button" id="start-btn" class="primary-btn">
+                    <span class="btn-icon">🔍</span>
+                    分析網址
+                </button>
+            </section>
+
+            <!-- 分類選擇區域 -->
+            <section id="category-section" class="category-section glass-card hidden">
+                <div class="category-header">
+                    <h2>🗂️ 選擇要抓取的商品分類</h2>
+                    <p class="category-hint">已找到以下商品分類，請勾選要抓取的項目</p>
+                </div>
+                <div class="category-actions">
+                    <button type="button" id="select-all-btn" class="small-btn">全選</button>
+                    <button type="button" id="deselect-all-btn" class="small-btn">取消全選</button>
+                </div>
+                <div id="category-list" class="category-list">
+                    <!-- 動態生成分類選項 -->
+                </div>
+                <div class="category-footer">
+                    <span id="selected-count" class="selected-count">已選擇 0 個分類</span>
+                    <button type="button" id="scrape-selected-btn" class="primary-btn">
+                        <span class="btn-icon">🚀</span>
+                        開始抓取選中的分類
+                    </button>
+                </div>
+            </section>
+
+            <!-- 進度區域 -->
+            <section id="progress-section" class="progress-section glass-card hidden">
+                <div class="progress-header">
+                    <h2>
+                        <span class="status-indicator" id="status-indicator"></span>
+                        <span id="status-text">準備中...</span>
+                    </h2>
+                    <span id="progress-percent" class="progress-percent">0%</span>
+                </div>
+
+                <div class="progress-bar-container">
+                    <div class="progress-bar" id="progress-bar"></div>
+                </div>
+
+                <div class="progress-details">
+                    <div class="detail-item">
+                        <span class="detail-label">已抓取</span>
+                        <span class="detail-value" id="current-count">0</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">總數量</span>
+                        <span class="detail-value" id="total-count">0</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-label">狀態</span>
+                        <span class="detail-value" id="task-message">等待中</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 結果區域 -->
+            <section id="result-section" class="result-section glass-card hidden">
+                <div class="result-header">
+                    <h2>✅ 抓取完成</h2>
+                </div>
+                <div class="result-content">
+                    <div class="result-stats">
+                        <div class="stat-card">
+                            <span class="stat-value" id="result-count">0</span>
+                            <span class="stat-label">商品數量</span>
+                        </div>
+                    </div>
+
+                    <!-- 商品選擇區域 -->
+                    <div class="product-selection">
+                        <div class="selection-header">
+                            <span id="product-selected-count">已選擇 0 / 0 個商品</span>
+                            <div class="selection-actions">
+                                <button type="button" id="product-select-all" class="secondary-btn small">全選</button>
+                                <button type="button" id="product-deselect-all"
+                                    class="secondary-btn small">取消全選</button>
+                            </div>
+                        </div>
+                        <div id="product-list" class="product-list"></div>
+                    </div>
+
+                    <button type="button" id="download-btn" class="download-btn">
+                        <span class="btn-icon">📥</span>
+                        下載選中的商品
+                    </button>
+                    <button type="button" id="new-task-btn" class="secondary-btn">
+                        <span class="btn-icon">🔄</span>
+                        開始新任務
+                    </button>
+                </div>
+            </section>
+
+            <!-- 錯誤區域 -->
+            <section id="error-section" class="error-section glass-card hidden">
+                <div class="error-header">
+                    <h2>❌ 發生錯誤</h2>
+                </div>
+                <div class="error-content">
+                    <p id="error-message"></p>
+                    <button type="button" id="retry-btn" class="secondary-btn">
+                        <span class="btn-icon">🔄</span>
+                        重試
+                    </button>
+                </div>
+            </section>
+        </main>
+
+        <!-- 頁尾 -->
+        <footer class="footer">
+            <p>CashBack 上架爬蟲 © 2024 | 僅供學習研究使用</p>
+        </footer>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+
+</html>
