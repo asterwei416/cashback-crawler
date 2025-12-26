@@ -76,6 +76,7 @@ async function extractProductFields({ apiKey, html, url, screenshot }) {
                 currentPrice: parsed.currentPrice || '',
                 productUrl: url,
                 imageUrl: ensureFullUrl(parsed.imageUrl, url),
+                images: (parsed.images || []).map(img => ensureFullUrl(img, url)).filter(img => img), // 處理多張圖片
                 scrapedAt: new Date().toISOString()
             }
         };

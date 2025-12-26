@@ -142,9 +142,10 @@ app.post('/api/analyze', async (req, res) => {
 
                 } else if (aiResult.pageType === PAGE_TYPES.PRODUCT_DETAIL) {
                     // AI 識別為單一商品詳情頁
-                    // 但有可能誤判，先嘗試提取商品連結
-                    console.log('🔍 AI 識別為商品詳情頁，但仍嘗試提取商品連結...');
+                    // 但可能是 1shop 等一頁式商店，需要嘗試提取
+                    console.log('🔍 AI 識別為商品詳情頁，嘗試一頁式商店提取...');
 
+                    // 先嘗試提取商品連結
                     const linksResult = await extractProductLinks({
                         apiKey,
                         html,
@@ -159,8 +160,9 @@ app.post('/api/analyze', async (req, res) => {
                         result.aiProductUrls = linksResult.productUrls;
                         result.suggestedAction = 'scrape_directly';
                         result.message = `發現 ${linksResult.productUrls.length} 個商品連結`;
-                    } else if (linksResult.success && linksResult.productUrls.length >= 1) {
-                        // 嘗試一頁式商店提取
+                    } else {
+                        // 無論商品連結數量如何，都嘗試一頁式商店提取
+                        // 這對於 1shop 等平台非常重要
                         console.log('🏪 嘗試一頁式商店直接提取...');
                         const fullScreenshot = await page.screenshot({ type: 'png', fullPage: true });
 
@@ -179,102 +181,105 @@ app.post('/api/analyze', async (req, res) => {
                             result.message = `一頁式商店，直接提取到 ${onePageResult.products.length} 個商品`;
                             console.log(`🎉 一頁式商店：提取到 ${onePageResult.products.length} 個商品`);
                         } else {
-                            // 真的只有一個商品
+                            // 真的只有一個商品，嘗試提取該商品資訊
                             result.urlType = 'product';
                             result.suggestedAction = 'single_product';
                             result.message = `AI 分析：這是商品詳情頁（信心度 ${Math.round(aiResult.confidence * 100)}%）`;
                         }
-                    } else {
-                        // 確實是單一商品頁
-                        result.urlType = 'product';
-                        result.suggestedAction = 'single_product';
-                        result.message = `AI 分析：這是商品詳情頁（信心度 ${Math.round(aiResult.confidence * 100)}%）`;
                     }
 
                 } else if (aiResult.pageType === PAGE_TYPES.NO_PRODUCTS) {
-                    // ❌ 頁面沒有商品，但 AI 可能找到了可用的連結
-                    console.log(`⚠️ 頁面沒有商品，分析 AI 建議的連結...`);
-                    result.urlType = 'no_products';
-                    result.message = `AI 分析：頁面上沒有商品 - ${aiResult.reason}`;
+                    // ❌ AI 認為頁面沒有商品，但可能誤判
+                    // 先嘗試一頁式商店直接提取（容器分析），因為 AI 可能漏看
+                    console.log(`⚠️ AI 認為頁面沒有商品，但先嘗試容器分析提取...`);
 
-                    // 使用 AI 建議的連結
-                    const suggestedLinks = aiResult.suggestedLinks || [];
+                    const fullScreenshot = await page.screenshot({ type: 'png', fullPage: true });
+                    const onePageResult = await extractProductsFromOnePage({
+                        apiKey,
+                        html,
+                        screenshot: fullScreenshot,
+                        baseUrl
+                    });
 
-                    if (suggestedLinks.length > 0) {
-                        console.log(`🔗 AI 建議 ${suggestedLinks.length} 個可能的商品頁連結`);
-
-                        // 格式化連結（確保完整 URL）
-                        const formattedLinks = suggestedLinks.map((link, i) => {
-                            let fullUrl = link;
-                            if (link.startsWith('/')) {
-                                fullUrl = baseUrl + link;
-                            } else if (!link.startsWith('http')) {
-                                fullUrl = baseUrl + '/' + link;
-                            }
-                            return { url: fullUrl, name: `AI 建議連結 ${i + 1}` };
-                        });
-
-                        result.categoryUrls = formattedLinks;
-                        result.suggestedAction = 'select_suggested_link';
-                        result.message += ` | AI 建議 ${formattedLinks.length} 個可能的商品頁連結`;
+                    if (onePageResult.success && onePageResult.products.length > 0) {
+                        // 容器分析成功！AI 誤判了
+                        console.log(`🎉 容器分析成功！找到 ${onePageResult.products.length} 個商品（AI 誤判為 no_products）`);
+                        result.urlType = 'category';
+                        result.isOnePage = true;
+                        result.aiExtractedProducts = onePageResult.products;
+                        result.suggestedAction = 'use_extracted_products';
+                        result.message = `容器分析：找到 ${onePageResult.products.length} 個商品`;
                     } else {
-                        // AI 沒有建議連結，嘗試探測常見路徑
-                        console.log('🔍 AI 沒有建議連結，嘗試探測 /shop/ 頁面...');
-                        const probeResult = await probeShopPage(page, baseUrl);
+                        // 容器分析也失敗，使用 AI 建議的連結
+                        result.urlType = 'no_products';
+                        result.message = `AI 分析：頁面上沒有商品 - ${aiResult.reason}`;
 
-                        if (probeResult.exists) {
-                            console.log(`🏪 探測成功：${probeResult.url}，自動分析商品...`);
+                        const suggestedLinks = aiResult.suggestedLinks || [];
 
-                            // ========================================
-                            // 自動分析探測到的商店頁
-                            // ========================================
-                            const shopHtml = await page.content();
+                        if (suggestedLinks.length > 0) {
+                            console.log(`🔗 AI 建議 ${suggestedLinks.length} 個可能的商品頁連結`);
 
-                            // 嘗試提取商品連結
-                            console.log('🔗 自動分析商店頁商品連結...');
-                            const linksResult = await extractProductLinks({
-                                apiKey,
-                                html: shopHtml,
-                                baseUrl
+                            const formattedLinks = suggestedLinks.map((link, i) => {
+                                let fullUrl = link;
+                                if (link.startsWith('/')) {
+                                    fullUrl = baseUrl + link;
+                                } else if (!link.startsWith('http')) {
+                                    fullUrl = baseUrl + '/' + link;
+                                }
+                                return { url: fullUrl, name: `AI 建議連結 ${i + 1}` };
                             });
 
-                            if (linksResult.success && linksResult.productUrls.length >= 1) {
-                                // 找到商品連結
-                                result.urlType = 'category';
-                                result.categoryUrls = [{ url: probeResult.url, name: '商店頁' }];
-                                result.aiProductUrls = linksResult.productUrls;
-                                result.suggestedAction = 'scrape_directly';
-                                result.message = `自動探測到商店頁，找到 ${linksResult.productUrls.length} 個商品連結`;
-                                console.log(`📦 商店頁找到 ${linksResult.productUrls.length} 個商品連結`);
-                            } else {
-                                // 嘗試一頁式商店直接提取
-                                console.log('🏪 嘗試一頁式商店直接提取...');
-                                const fullScreenshot = await page.screenshot({ type: 'png', fullPage: true });
+                            result.categoryUrls = formattedLinks;
+                            result.suggestedAction = 'select_suggested_link';
+                            result.message += ` | AI 建議 ${formattedLinks.length} 個可能的商品頁連結`;
+                        } else {
+                            // AI 沒有建議連結，嘗試探測常見路徑
+                            console.log('🔍 AI 沒有建議連結，嘗試探測 /shop/ 頁面...');
+                            const probeResult = await probeShopPage(page, baseUrl);
 
-                                const onePageResult = await extractProductsFromOnePage({
+                            if (probeResult.exists) {
+                                console.log(`🏪 探測成功：${probeResult.url}，自動分析商品...`);
+
+                                const shopHtml = await page.content();
+                                const linksResult = await extractProductLinks({
                                     apiKey,
                                     html: shopHtml,
-                                    screenshot: fullScreenshot,
                                     baseUrl
                                 });
 
-                                if (onePageResult.success && onePageResult.products.length > 0) {
+                                if (linksResult.success && linksResult.productUrls.length >= 1) {
                                     result.urlType = 'category';
-                                    result.isOnePage = true;
-                                    result.aiExtractedProducts = onePageResult.products;
-                                    result.suggestedAction = 'use_extracted_products';
-                                    result.message = `自動探測到商店頁，直接提取到 ${onePageResult.products.length} 個商品`;
-                                    console.log(`🎉 商店頁直接提取到 ${onePageResult.products.length} 個商品`);
-                                } else {
-                                    // 回退：讓用戶手動選擇
                                     result.categoryUrls = [{ url: probeResult.url, name: '商店頁' }];
-                                    result.suggestedAction = 'redirect_to_shop';
-                                    result.redirectUrl = probeResult.url;
-                                    result.message = `探測到商店頁 ${probeResult.url}，請選擇抓取`;
+                                    result.aiProductUrls = linksResult.productUrls;
+                                    result.suggestedAction = 'scrape_directly';
+                                    result.message = `自動探測到商店頁，找到 ${linksResult.productUrls.length} 個商品連結`;
+                                    console.log(`📦 商店頁找到 ${linksResult.productUrls.length} 個商品連結`);
+                                } else {
+                                    const shopScreenshot = await page.screenshot({ type: 'png', fullPage: true });
+                                    const shopOnePageResult = await extractProductsFromOnePage({
+                                        apiKey,
+                                        html: shopHtml,
+                                        screenshot: shopScreenshot,
+                                        baseUrl
+                                    });
+
+                                    if (shopOnePageResult.success && shopOnePageResult.products.length > 0) {
+                                        result.urlType = 'category';
+                                        result.isOnePage = true;
+                                        result.aiExtractedProducts = shopOnePageResult.products;
+                                        result.suggestedAction = 'use_extracted_products';
+                                        result.message = `自動探測到商店頁，直接提取到 ${shopOnePageResult.products.length} 個商品`;
+                                        console.log(`🎉 商店頁直接提取到 ${shopOnePageResult.products.length} 個商品`);
+                                    } else {
+                                        result.categoryUrls = [{ url: probeResult.url, name: '商店頁' }];
+                                        result.suggestedAction = 'redirect_to_shop';
+                                        result.redirectUrl = probeResult.url;
+                                        result.message = `探測到商店頁 ${probeResult.url}，請選擇抓取`;
+                                    }
                                 }
+                            } else {
+                                result.message += ' | 請嘗試輸入商店頁或分類頁網址';
                             }
-                        } else {
-                            result.message += ' | 請嘗試輸入商店頁或分類頁網址';
                         }
                     }
 

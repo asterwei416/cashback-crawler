@@ -6,6 +6,7 @@
 
 const { getPage } = require('./browser');
 const cheerio = require('cheerio');
+const { detectSinglePageShop, extractProductsFromPage } = require('./singlePageShopParser');
 
 // 商品連結的匹配模式（支援多種電商平台）
 const PRODUCT_LINK_PATTERNS = [
@@ -99,6 +100,27 @@ async function scrapeCategory(categoryUrl, onProgress = () => { }) {
             // 頁面間延遲
             if (pageNum < totalPages) {
                 await delay(500);
+            }
+        }
+
+        // 若傳統連結偵測無結果，嘗試一頁式商店解析
+        if (productUrls.size === 0) {
+            console.log('🔄 傳統連結偵測無結果，嘗試一頁式商店解析...');
+
+            // 重新載入頁面並滾動
+            await page.goto(categoryUrl, { waitUntil: 'networkidle', timeout: 60000 });
+            await autoScroll(page);
+
+            const html = await page.content();
+            const { isOnePageShop, shopType } = detectSinglePageShop(categoryUrl, html);
+
+            if (isOnePageShop) {
+                console.log(`✅ 偵測到一頁式商店類型: ${shopType}`);
+                const products = await extractProductsFromPage(page, shopType);
+
+                // 將虛擬 URL 加入結果
+                products.forEach(p => productUrls.add(p.virtualUrl));
+                console.log(`📦 一頁式商店：找到 ${products.length} 個商品`);
             }
         }
 

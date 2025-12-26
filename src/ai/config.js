@@ -63,6 +63,7 @@ const FIELD_EXTRACTOR_PROMPT = `你是一個專業的電商網頁資料提取專
 3. **originalPrice** - 原價（可能有刪除線樣式）
 4. **currentPrice** - 售價/特價
 5. **imageUrl** - 商品主圖網址
+6. **images** - 所有商品圖片網址的陣列（包含主圖和縮圖）
 
 請嚴格按照以下 JSON 格式回覆，不要加任何額外文字：
 {
@@ -70,13 +71,15 @@ const FIELD_EXTRACTOR_PROMPT = `你是一個專業的電商網頁資料提取專
   "productName": "商品名稱",
   "originalPrice": "$xxx 或空字串",
   "currentPrice": "$xxx",
-  "imageUrl": "完整圖片網址"
+  "imageUrl": "完整主圖網址",
+  "images": ["完整圖片網址1", "完整圖片網址2"]
 }
 
 提示：
 - 價格請保留貨幣符號（如 $、NT$）
 - 如果找不到某個欄位，請使用空字串 ""
-- 圖片網址請確保是完整的 URL（http:// 或 https:// 開頭）`;
+- 圖片網址請確保是完整的 URL（http:// 或 https:// 開頭）
+- images 陣列應包含所有找到的商品圖片`;
 
 // 商品連結提取 Prompt（強化版：禁止幻覺）
 const PRODUCT_LINK_EXTRACTOR_PROMPT = `你是一個專業的電商網頁分析專家。你的任務是從 HTML 中**精確提取**已存在的商品連結。

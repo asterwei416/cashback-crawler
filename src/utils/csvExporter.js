@@ -48,7 +48,7 @@ async function exportToCSV(products, taskId) {
         encoding: 'utf8'
     });
 
-    // 寫入資料
+    // 寫入資料（僅使用 imageUrl，不處理 images 陣列）
     await csvWriter.writeRecords(products);
 
     console.log(`📄 CSV 已匯出: ${filepath}`);

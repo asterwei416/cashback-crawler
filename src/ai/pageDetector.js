@@ -218,6 +218,12 @@ async function extractProductsFromOnePage({ apiKey, html, screenshot, baseUrl })
 
         // 常見的商品容器選擇器（順序重要，優先使用更具體的選擇器）
         const containerSelectors = [
+            // ECPay 綠界收款站 (cashier.ecpay.com.tw)
+            '.slc-list a[href^="/product/"]',
+            'a[href^="/product/"]',
+            // 1shop (一頁購物) 平台 - tapin.cool 等
+            '.product.row',
+            'div.product',
             // 通用電商
             '.product-item',
             '.product-card',
@@ -251,11 +257,31 @@ async function extractProductsFromOnePage({ apiKey, html, screenshot, baseUrl })
         // 從元素中提取圖片 URL（增強版）
         const getImageFromElement = ($container) => {
             // 優先使用特定圖片容器選擇器（OpenCart / QDM 等）
-            const imgContainerSelectors = ['.prod_image img', '.product-image img', '.image img', '.thumb img'];
+            const imgContainerSelectors = [
+                // ECPay 綠界收款站
+                '.scl-pic img',
+                // 1shop 平台 - 使用 data-fancybox
+                'a[data-fancybox] img',
+                'a[data-fancybox]',
+                // OpenCart / QDM 等
+                '.prod_image img',
+                '.product-image img',
+                '.image img',
+                '.thumb img'
+            ];
             for (const imgSelector of imgContainerSelectors) {
                 const $specificImg = $container.find(imgSelector).first();
                 if ($specificImg.length) {
+                    // 1shop: data-fancybox 的 a 標籤可能有 href 是大圖
+                    if ($specificImg.is('a') && $specificImg.attr('href')) {
+                        const href = $specificImg.attr('href');
+                        if (href && !href.startsWith('#') && !href.startsWith('javascript')) {
+                            return ensureFullUrl(href, baseUrl);
+                        }
+                    }
+                    // 正常圖片提取
                     const src = $specificImg.attr('data-src')
+                        || $specificImg.attr('data-srcset')?.split(',')[0]?.trim()?.split(' ')[0]
                         || $specificImg.attr('data-lazy-src')
                         || $specificImg.attr('src');
                     if (src && !src.includes('placeholder') && !src.includes('data:image') && src.length > 10) {
@@ -264,18 +290,66 @@ async function extractProductsFromOnePage({ apiKey, html, screenshot, baseUrl })
                 }
             }
 
-            // 通用圖片提取
+            // Shopify 專用圖片選擇器
+            const shopifySelectors = ['.card__main-image', '.product-image img', '.featured-image'];
+            for (const imgSelector of shopifySelectors) {
+                const $shopifyImg = $container.find(imgSelector).first();
+                if ($shopifyImg.length) {
+                    // Shopify 使用 data-srcset 或 data-src
+                    let src = $shopifyImg.attr('data-src') || $shopifyImg.attr('data-srcset');
+                    if (src && src.includes(',')) {
+                        // 從 srcset 提取第一個 URL
+                        src = src.split(',')[0].trim().split(' ')[0];
+                    }
+                    // 如果 data-src 沒有，嘗試 src（但過濾 SVG 佔位符）
+                    if (!src || src.startsWith('data:image')) {
+                        src = $shopifyImg.attr('src');
+                    }
+                    if (src && !src.startsWith('data:image') && src.length > 10) {
+                        return ensureFullUrl(src, baseUrl);
+                    }
+                }
+            }
+
+            // 通用圖片提取（增強版）
             const $img = $container.find('img').first();
             if ($img.length) {
-                const src = $img.attr('data-src')
-                    || $img.attr('data-lazy-src')
-                    || $img.attr('data-original')
-                    || $img.attr('src')
-                    || ($img.attr('srcset') && $img.attr('srcset').split(',')[0].trim().split(' ')[0]);
-                if (src && !src.includes('placeholder') && !src.includes('data:image') && src.length > 10) {
+                // 優先順序：data-srcset > data-src > data-lazy-src > srcset > src
+                let src = $img.attr('data-srcset');
+                if (src && src.includes(',')) {
+                    src = src.split(',')[0].trim().split(' ')[0];
+                }
+                if (!src || src.startsWith('data:image')) {
+                    src = $img.attr('data-src')
+                        || $img.attr('data-lazy-src')
+                        || $img.attr('data-original');
+                }
+                if (!src || src.startsWith('data:image')) {
+                    src = $img.attr('srcset');
+                    if (src && src.includes(',')) {
+                        src = src.split(',')[0].trim().split(' ')[0];
+                    }
+                }
+                if (!src || src.startsWith('data:image')) {
+                    src = $img.attr('src');
+                }
+                if (src && !src.startsWith('data:image') && !src.includes('placeholder') && src.length > 10) {
                     return ensureFullUrl(src, baseUrl);
                 }
             }
+
+            // 嘗試從 noscript 標籤提取（Shopify fallback）
+            const $noscript = $container.find('noscript');
+            if ($noscript.length) {
+                const noscriptHtml = $noscript.html();
+                if (noscriptHtml) {
+                    const imgMatch = noscriptHtml.match(/src=["']([^"']+)["']/);
+                    if (imgMatch && imgMatch[1] && !imgMatch[1].startsWith('data:image')) {
+                        return ensureFullUrl(imgMatch[1], baseUrl);
+                    }
+                }
+            }
+
             // 嘗試背景圖片
             const style = $container.attr('style') || $container.find('[style*="background"]').first().attr('style');
             if (style) {
@@ -303,6 +377,8 @@ async function extractProductsFromOnePage({ apiKey, html, screenshot, baseUrl })
                     // 提取商品名稱（從多個可能的位置，擴展選擇器）
                     let productName = '';
                     const nameSelectors = [
+                        // ECPay 綠界收款站
+                        '.scl-title',
                         // OpenCart / QDM 網站 (gingertw.com 等)
                         '#div_prod_name a', '#div_prod_name', '.prod_name a', '.prod_name',
                         // 通用電商
@@ -345,6 +421,8 @@ async function extractProductsFromOnePage({ apiKey, html, screenshot, baseUrl })
                     // 提取價格（擴展選擇器）
                     let currentPrice = '';
                     const priceSelectors = [
+                        // ECPay 綠界收款站
+                        '.slp-sale', '.slp-normal',
                         // OpenCart / QDM 網站 (gingertw.com 等)
                         '#div_prod_price', '.prod_price',
                         // 通用電商

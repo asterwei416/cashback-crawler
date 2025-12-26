@@ -791,11 +791,12 @@ async function handleDownloadSelected() {
  * 從商品資料直接生成 CSV 並下載（一頁式商店用）
  */
 function downloadCSVFromProducts(products) {
-    // CSV 標頭
-    const headers = ['商品編號', '商品名稱', '原價', '售價', '圖片網址', '商品網址', '抓取時間'];
+    // CSV 標頭（與後端 csvExporter.js 保持一致）
+    const headers = ['商店名稱', '商品編號', '商品名稱', '原價', '售價', '圖片網址', '商品網址', '抓取時間'];
 
     // CSV 內容
     const rows = products.map(p => [
+        p.storeName || '未知商店',
         p.productId || '',
         (p.productName || '').replace(/"/g, '""'),
         p.originalPrice || '',
