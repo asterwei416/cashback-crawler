@@ -461,14 +461,21 @@ function findShopPage(html, baseUrl) {
 async function probeShopPage(page, baseUrl) {
     const cheerio = require('cheerio');
 
-    // 常見的 WooCommerce / 電商平台商店路徑
+    // 常見的 WooCommerce / Shopify / 電商平台商店路徑
     const pathsToTry = [
+        // Shopify
+        '/collections/all',
+        '/collections',
+        // WooCommerce
         '/shop/',
         '/shop',
         '/store/',
         '/products/',
         '/all-products/',
-        '/catalogue/'
+        '/catalogue/',
+        // 其他平台
+        '/kategori/',
+        '/category/'
     ];
 
     for (const path of pathsToTry) {
@@ -492,15 +499,23 @@ async function probeShopPage(page, baseUrl) {
             const html = await page.content();
             const $ = cheerio.load(html);
 
-            // WooCommerce 產品選擇器
+            // WooCommerce / Shopify 產品選擇器
             const productSelectors = [
+                // Shopify
+                '.grid__item',
+                '.collection-product',
+                '.product-grid-item',
+                '.product-card',
+                // WooCommerce
                 '.product',
                 '.products .product',
                 '.woocommerce-loop-product',
                 '[class*="product-card"]',
                 '[class*="product-item"]',
-                '.product-grid-item',
-                'article.product'
+                'article.product',
+                // 通用
+                '[data-product-id]',
+                '.product-box'
             ];
 
             let productCount = 0;
